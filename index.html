@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Self-interview recorder (prototype)</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#0e1116; --panel:#171b22; --line:#2a303a; --text:#f2f4f7; --dim:#9aa3b2; --accent:#3b82f6; --rec:#ef4444; --ok:#22c55e; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; background:var(--bg); color:var(--text);
+    font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-text-size-adjust:100%; }
+  button { font:inherit; color:inherit; border:0; border-radius:14px; min-height:56px; padding:0 20px; background:var(--panel);
+    border:1px solid var(--line); cursor:pointer; touch-action:manipulation; }
+  button.primary { background:var(--accent); border-color:var(--accent); font-weight:600; }
+  button.danger  { background:var(--rec); border-color:var(--rec); font-weight:600; }
+  button:disabled { opacity:.45; }
+  [hidden] { display:none !important; }
+
+  .page { max-width:640px; margin:0 auto; padding:calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 24px); }
+  h1 { font-size:22px; margin:0 0 6px; }
+  p.lead { color:var(--dim); margin:0 0 18px; }
+  label.block { display:block; font-weight:600; margin:16px 0 6px; }
+  textarea { width:100%; min-height:150px; background:var(--panel); color:var(--text); border:1px solid var(--line);
+    border-radius:12px; padding:12px; font:inherit; }
+  .hint { color:var(--dim); font-size:14px; margin-top:6px; }
+  .check { display:flex; gap:10px; align-items:flex-start; margin:16px 0; }
+  .check input { width:22px; height:22px; margin-top:2px; }
+  .row { display:flex; gap:10px; margin-top:16px; }
+  .row > button { flex:1; }
+  .error { background:#3a1518; border:1px solid #7f1d1d; color:#fecaca; padding:12px; border-radius:12px; margin-top:14px; }
+
+  /* recording stage: camera fills the screen, text sits right under the front camera */
+  #stage { position:fixed; inset:0; background:#000; overflow:hidden; }
+  #preview { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+  #top { position:absolute; left:0; right:0; top:0; padding:calc(env(safe-area-inset-top) + 10px) 14px 26px; text-align:center;
+    background:linear-gradient(#000c, #0000); pointer-events:none; }
+  #pill { display:inline-flex; gap:8px; align-items:center; font-size:14px; font-weight:600; background:#000a; border-radius:999px; padding:5px 12px; }
+  #dot { width:10px; height:10px; border-radius:50%; background:var(--dim); }
+  #dot.on { background:var(--rec); animation:blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity:.25; } }
+  #qtext { margin:12px auto 0; max-width:30ch; font-size:25px; line-height:1.25; font-weight:700; text-shadow:0 2px 8px #000; }
+  #qnotes { margin:8px auto 0; max-width:34ch; font-size:17px; color:#e5e7eb; text-shadow:0 2px 6px #000; white-space:pre-wrap; }
+  #phase { margin-top:10px; font-size:14px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#fde68a; }
+  #phase.answer { color:#86efac; }
+  #bottom { position:absolute; left:0; right:0; bottom:0; padding:26px 14px calc(env(safe-area-inset-bottom) + 14px);
+    background:linear-gradient(#0000, #000c); }
+  #devinfo { text-align:center; font-size:13px; color:#d1d5db; margin-bottom:10px; text-shadow:0 1px 4px #000; }
+  #controls { display:flex; gap:10px; }
+  #controls > button { flex:1; background:#111827dd; }
+  #controls > button.primary { background:var(--accent); flex:1.6; }
+  #controls > button.danger { background:var(--rec); }
+  @media (prefers-reduced-motion:reduce) { #dot.on { animation:none; } }
+
+  #playback { width:100%; max-height:46vh; background:#000; border-radius:12px; }
+  table.facts { width:100%; border-collapse:collapse; margin:14px 0; font-size:15px; }
+  table.facts td { padding:7px 4px; border-bottom:1px solid var(--line); vertical-align:top; }
+  table.facts td:first-child { color:var(--dim); width:42%; }
+  pre { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; overflow:auto; font-size:12.5px; max-height:260px; }
+</style>
+</head>
+<body>
+
+<!-- 1. setup -->
+<section id="setup" class="page">
+  <h1>Self-interview recorder</h1>
+  <p class="lead">Prototype. The phone asks each question out loud, you answer, and it records one video plus a log of when each question started and ended. Nothing is uploaded; you save the files yourself at the end.</p>
+
+  <label class="block" for="qs">Questions, one per line</label>
+  <textarea id="qs" spellcheck="false">What should buyers check before choosing new construction? | deposit · builder contract · inspection
+What is the biggest mistake first-time sellers make? | pricing · prep · timing
+Why do you like working in Delray Beach?</textarea>
+  <div class="hint">Optional: add notes for yourself after a <b>|</b>. They show under the question while you answer.</div>
+
+  <div class="check">
+    <input type="checkbox" id="ec">
+    <label for="ec"><b>Phone-call audio mode</b> (echo cancellation). Leave off for the best microphone sound. Turn on only to compare, if the question can't be heard with it off.</label>
+  </div>
+
+  <div class="row"><button id="btnCamera" class="primary">Turn on camera</button></div>
+  <div id="setupError" class="error" hidden></div>
+</section>
+
+<!-- 2. recording stage -->
+<section id="stage" hidden>
+  <video id="preview" playsinline muted autoplay></video>
+  <div id="top">
+    <div id="pill"><span id="dot"></span><span id="clock">Ready</span><span id="count"></span></div>
+    <div id="qtext">Frame yourself, then tap Start.</div>
+    <div id="qnotes"></div>
+    <div id="phase"></div>
+  </div>
+  <div id="bottom">
+    <div id="devinfo"></div>
+    <div id="controls">
+      <button id="btnBack">Back</button>
+      <button id="btnStart" class="primary">Start</button>
+      <button id="btnRetake" hidden>Retake</button>
+      <button id="btnNext" class="primary" hidden>Next</button>
+      <button id="btnStop" class="danger" hidden>Stop</button>
+    </div>
+  </div>
+</section>
+
+<!-- 3. done -->
+<section id="done" class="page" hidden>
+  <h1>Recording finished</h1>
+  <p class="lead">Save both files, then get them to the PC (AirDrop, Files or email). The video alone is not enough: the log holds the question times.</p>
+  <video id="playback" controls playsinline></video>
+  <table class="facts" id="facts"></table>
+  <div class="row">
+    <button id="btnSaveBoth" class="primary">Save video + log</button>
+  </div>
+  <div class="row">
+    <button id="btnSaveVideo">Video only</button>
+    <button id="btnSaveLog">Log only</button>
+  </div>
+  <div class="row"><button id="btnAgain">Record again</button></div>
+  <label class="block">Log</label>
+  <pre id="logText"></pre>
+</section>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const VIDEO_BPS = 6000000;
+  const S = { stream:null, rec:null, chunks:[], t0:null, t0From:null, qi:-1, questions:[], take:null,
+              askTimer:null, clockTimer:null, wake:null, videoFile:null, logFile:null, startedAt:null };
+
+  const now = () => S.t0 == null ? null : +((performance.now() - S.t0) / 1000).toFixed(3);
+  const show = id => { for (const s of ['setup','stage','done']) $(s).hidden = (s !== id); };
+  const fail = msg => { const e = $('setupError'); e.textContent = msg; e.hidden = false; };
+
+  function parseQuestions(text) {
+    return text.split('\n').map(s => s.trim()).filter(Boolean).map((line, i) => {
+      const parts = line.split('|');
+      return { n: i + 1, text: parts[0].trim(), notes: parts.slice(1).join('|').trim(), takes: [] };
+    }).filter(q => q.text);
+  }
+
+  function pickMime() {
+    const list = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+    if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+    return list.find(m => MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  // ---- camera ---------------------------------------------------------------
+  async function cameraOn() {
+    $('setupError').hidden = true;
+    if (!parseQuestions($('qs').value).length) return fail('Add at least one question.');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+      return fail('This page needs a secure (https) address to use the camera. Open it from its https link.');
+    if (!window.MediaRecorder) return fail('This browser cannot record video (no MediaRecorder).');
+    const ec = $('ec').checked;
+    try {
+      S.stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+        audio: { echoCancellation: ec, noiseSuppression: ec, autoGainControl: ec }
+      });
+    } catch (e) {
+      return fail('Camera or microphone was not allowed (' + (e.name || 'error') + '). Allow both for this page and try again.');
+    }
+    const v = $('preview'); v.srcObject = S.stream;
+    try { await v.play(); } catch (e) {}
+    const vt = S.stream.getVideoTracks()[0], at = S.stream.getAudioTracks()[0];
+    const vs = vt ? vt.getSettings() : {};
+    $('devinfo').textContent = 'Camera ' + (vs.width || '?') + '×' + (vs.height || '?') + '  ·  Mic: ' + ((at && at.label) || 'unknown');
+    resetStage(); show('stage');
+  }
+
+  function resetStage() {
+    $('dot').className = ''; $('clock').textContent = 'Ready'; $('count').textContent = '';
+    $('qtext').textContent = 'Frame yourself, then tap Start.'; $('qnotes').textContent = ''; $('phase').textContent = '';
+    $('btnBack').hidden = false; $('btnStart').hidden = false;
+    $('btnRetake').hidden = true; $('btnNext').hidden = true; $('btnStop').hidden = true;
+  }
+
+  function cameraOff() {
+    if (S.stream) S.stream.getTracks().forEach(t => t.stop());
+    S.stream = null; $('preview').srcObject = null;
+  }
+
+  // ---- recording --------------------------------------------------------------
+  function start() {
+    S.questions = parseQuestions($('qs').value);
+    S.chunks = []; S.t0 = null; S.t0From = null; S.qi = -1; S.take = null; S.startedAt = new Date();
+    const mime = pickMime();
+    try {
+      S.rec = new MediaRecorder(S.stream, mime ? { mimeType: mime, videoBitsPerSecond: VIDEO_BPS } : { videoBitsPerSecond: VIDEO_BPS });
+    } catch (e) {
+      S.rec = new MediaRecorder(S.stream);
+    }
+    S.rec.ondataavailable = e => { if (e.data && e.data.size) S.chunks.push(e.data); };
+    S.rec.onstart = () => { if (S.t0 == null) { S.t0 = performance.now(); S.t0From = 'start-event'; firstQuestionSoon(); } };
+    S.rec.onstop = finish;
+
+    // Speech must be unlocked from inside this tap on iPhone: speak a silent blank now, the real question follows.
+    if ('speechSynthesis' in window) {
+      try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
+    }
+    S.rec.start(1000);
+    if (navigator.wakeLock && navigator.wakeLock.request) navigator.wakeLock.request('screen').then(w => { S.wake = w; }).catch(() => {});
+
+    $('btnBack').hidden = true; $('btnStart').hidden = true;
+    $('btnRetake').hidden = false; $('btnNext').hidden = false; $('btnStop').hidden = false;
+    $('dot').className = 'on'; $('qtext').textContent = 'Get ready…'; $('qnotes').textContent = '';
+    S.clockTimer = setInterval(tick, 250);
+    // if the browser never reports that recording started, count from the tap instead
+    setTimeout(() => { if (S.t0 == null && S.rec && S.rec.state === 'recording') { S.t0 = performance.now() - 1500; S.t0From = 'fallback'; firstQuestionSoon(); } }, 1500);
+  }
+
+  // 1.2 s of quiet lead-in after recording starts, then the first question
+  function firstQuestionSoon() {
+    setTimeout(() => { if (S.rec && S.rec.state === 'recording' && S.qi < 0) ask(0); }, 1200);
+  }
+
+  function tick() {
+    const t = now(); if (t == null) return;
+    const m = Math.floor(t / 60), s = Math.floor(t % 60);
+    $('clock').textContent = 'REC ' + m + ':' + String(s).padStart(2, '0');
+  }
+
+  function ask(i) {
+    S.qi = i; const q = S.questions[i];
+    $('count').textContent = '·  Q ' + (i + 1) + '/' + S.questions.length;
+    $('qtext').textContent = q.text; $('qnotes').textContent = q.notes || '';
+    $('btnNext').textContent = (i + 1 < S.questions.length) ? 'Next' : 'Finish';
+    q.takes.forEach(t => { t.kept = false; });
+    const take = { ask_start: now(), speech_started: null, ask_end: null, ask_end_from: null, answer_end: null, kept: true };
+    q.takes.push(take); S.take = take;
+    $('phase').className = ''; $('phase').textContent = 'Listen';
+    speak(q.text, take);
+  }
+
+  function speak(text, take) {
+    clearTimeout(S.askTimer);
+    const est = Math.max(1.5, text.split(/\s+/).length / 2.6 + 0.6);        // rough seconds to say it
+    const done = from => {
+      if (take.ask_end != null) return;
+      take.ask_end = now(); take.ask_end_from = from;
+      if (take === S.take) { clearTimeout(S.askTimer); $('phase').className = 'answer'; $('phase').textContent = 'Your answer'; }
+    };
+    if (!('speechSynthesis' in window)) { S.askTimer = setTimeout(() => done('no-speech-estimate'), est * 1000); return; }
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US'; u.rate = 1.0; u.volume = 1.0;
+      u.onstart = () => { take.speech_started = now(); };
+      u.onend = () => done('end-event');
+      u.onerror = e => {
+        const kind = (e && e.error) || 'error';
+        if (kind === 'interrupted' || kind === 'canceled') { done('interrupted'); return; }
+        take.speech_error = kind;                 // not spoken: leave time to read the question on screen
+        if (take === S.take && take.ask_end == null) { clearTimeout(S.askTimer); S.askTimer = setTimeout(() => done('read-estimate'), est * 1000); }
+      };
+      speechSynthesis.speak(u);
+      // if the browser never reports the end, fall back to an estimate so the flow never sticks
+      S.askTimer = setTimeout(() => done('timeout-estimate'), (est + 2.5) * 1000);
+    } catch (e) {
+      take.speech_error = String(e); S.askTimer = setTimeout(() => done('no-speech-estimate'), est * 1000);
+    }
+  }
+
+  function closeTake() {
+    const t = S.take; if (!t) return;
+    if (t.ask_end == null) { t.ask_end = now(); t.ask_end_from = 'skipped'; }
+    if (t.answer_end == null) t.answer_end = now();
+  }
+
+  function next() {
+    if (S.qi < 0) return;                       // still in the lead-in
+    closeTake();
+    if (S.qi + 1 < S.questions.length) ask(S.qi + 1); else stop();
+  }
+
+  function retake() {
+    if (S.qi < 0) return;
+    closeTake(); ask(S.qi);                      // earlier takes of this question are marked kept:false
+  }
+
+  function stop() {
+    if (!S.rec || S.rec.state === 'inactive') return;
+    clearTimeout(S.askTimer); clearInterval(S.clockTimer);
+    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
+    closeTake();
+    S.duration = now();
+    $('btnRetake').disabled = $('btnNext').disabled = $('btnStop').disabled = true;
+    S.rec.stop();
+  }
+
+  // ---- finish -------------------------------------------------------------------
+  function finish() {
+    const mime = (S.rec && S.rec.mimeType) || (S.chunks[0] && S.chunks[0].type) || 'video/mp4';
+    const blob = new Blob(S.chunks, { type: mime.split(';')[0] });
+    const ext = mime.indexOf('webm') >= 0 ? 'webm' : 'mp4';
+    const d = S.startedAt, p = n => String(n).padStart(2, '0');
+    const stem = 'selfinterview_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes());
+
+    const vt = S.stream && S.stream.getVideoTracks()[0], at = S.stream && S.stream.getAudioTracks()[0];
+    const pv = $('preview');
+    const log = {
+      tool: 'selfinterview-prototype', version: 1,
+      created: d.toISOString(),
+      video_file: stem + '.' + ext,
+      duration_s: S.duration, file_bytes: blob.size,
+      times: 'seconds from the start of the recording',
+      t0_from: S.t0From,
+      recorder: { mime_type: mime, requested_video_bps: VIDEO_BPS },
+      video_track: vt ? { label: vt.label, settings: vt.getSettings() } : null,
+      preview_drawn: { width: pv.videoWidth, height: pv.videoHeight },
+      audio_track: at ? { label: at.label, settings: at.getSettings() } : null,
+      phone_call_audio_mode: $('ec').checked,
+      speech: { supported: 'speechSynthesis' in window, voices: ('speechSynthesis' in window) ? speechSynthesis.getVoices().length : 0 },
+      user_agent: navigator.userAgent,
+      questions: S.questions
+    };
+    const text = JSON.stringify(log, null, 2);
+    S.videoFile = new File([blob], stem + '.' + ext, { type: blob.type });
+    S.logFile = new File([text], stem + '.json', { type: 'application/json' });
+
+    cameraOff();
+    if (S.wake) { try { S.wake.release(); } catch (e) {} S.wake = null; }
+    $('btnRetake').disabled = $('btnNext').disabled = $('btnStop').disabled = false;
+
+    $('playback').src = URL.createObjectURL(blob);
+    const vs = (log.video_track && log.video_track.settings) || {};
+    const kept = S.questions.filter(q => q.takes.some(t => t.kept && (t.answer_end - t.ask_end) >= 1)).length;
+    const takes = S.questions.reduce((n, q) => n + q.takes.length, 0);
+    const spoken = S.questions.some(q => q.takes.some(t => t.speech_started != null));
+    const rows = [
+      ['Length', (S.duration != null ? S.duration.toFixed(1) : '?') + ' s'],
+      ['File', (blob.size / 1048576).toFixed(1) + ' MB, ' + mime.split(';')[0]],
+      ['Camera reports', (vs.width || '?') + '×' + (vs.height || '?') + ' @ ' + (vs.frameRate ? Math.round(vs.frameRate) : '?') + ' fps'],
+      ['Preview drawn as', log.preview_drawn.width + '×' + log.preview_drawn.height],
+      ['Microphone', (log.audio_track && log.audio_track.label) || 'unknown'],
+      ['Questions answered', kept + ' of ' + S.questions.length + ' (' + takes + ' takes)'],
+      ['Browser said it spoke', spoken ? 'yes' : 'no — check the log']
+    ];
+    $('facts').innerHTML = '';
+    for (const r of rows) { const tr = document.createElement('tr'); for (const c of r) { const td = document.createElement('td'); td.textContent = c; tr.appendChild(td); } $('facts').appendChild(tr); }
+    $('logText').textContent = text;
+    show('done');
+  }
+
+  async function save(files) {
+    if (navigator.canShare && navigator.canShare({ files })) {
+      try { await navigator.share({ files }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    for (const f of files) {                       // desktop browsers: plain downloads
+      const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+  }
+
+  // ---- wiring ---------------------------------------------------------------------
+  $('btnCamera').onclick = cameraOn;
+  $('btnBack').onclick = () => { cameraOff(); show('setup'); };
+  $('btnStart').onclick = start;
+  $('btnNext').onclick = next;
+  $('btnRetake').onclick = retake;
+  $('btnStop').onclick = stop;
+  $('btnSaveBoth').onclick = () => save([S.videoFile, S.logFile]);
+  $('btnSaveVideo').onclick = () => save([S.videoFile]);
+  $('btnSaveLog').onclick = () => save([S.logFile]);
+  $('btnAgain').onclick = () => { $('playback').removeAttribute('src'); $('playback').load(); show('setup'); };
+  window.__selfinterview = S;                      // for testing
+})();
+</script>
+</body>
+</html>
